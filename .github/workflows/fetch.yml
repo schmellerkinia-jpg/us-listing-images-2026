@@ -7,18 +7,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Clear
+        run: rm -rf images
       - name: Fetch
         run: |
           python3 - <<'PY'
           import urllib.request, os, time
+          from concurrent.futures import ThreadPoolExecutor
           ids=[x.strip() for x in open('ids.txt') if x.strip()]
           os.makedirs('images', exist_ok=True)
-          for i, sid in enumerate(ids, 1):
+          def dl(pair):
+              i, sid = pair
               name=f'img_{i:04d}.jpg'
               url='https://aka.doubaocdn.com/s/'+sid
               out=os.path.join('images', name)
-              if os.path.exists(out) and os.path.getsize(out)>10000:
-                  continue
               for attempt in range(4):
                   try:
                       req=urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0'})
@@ -26,15 +28,20 @@ jobs:
                       if len(data)<10000: raise Exception('too small')
                       open(out,'wb').write(data)
                       print(name, len(data), flush=True)
-                      break
+                      return True
                   except Exception as e:
                       print('RETRY', name, attempt, e, flush=True)
                       time.sleep(2)
+              return False
+          with ThreadPoolExecutor(max_workers=12) as ex:
+              res=list(ex.map(dl, enumerate(ids, 1)))
+          print('OK', sum(res), 'of', len(ids), flush=True)
+          if sum(res) != len(ids): raise SystemExit(1)
           PY
       - name: Commit
         run: |
           git config user.name github-actions
           git config user.email actions@github.com
-          git add images
+          git add -A images
           git commit -m "add images" || echo "no changes"
           git push
