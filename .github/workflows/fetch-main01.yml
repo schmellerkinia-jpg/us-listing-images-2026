@@ -1,0 +1,51 @@
+name: fetch-main01
+on:
+  push:
+    paths:
+      - 'ids_main01.txt'
+permissions:
+  contents: write
+jobs:
+  fetch-main01:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch
+        run: |
+          python3 - <<'PY'
+          import urllib.request, os, time
+          from concurrent.futures import ThreadPoolExecutor
+          ids=[x.strip() for x in open('ids_main01.txt') if x.strip()]
+          os.makedirs('main01', exist_ok=True)
+          def dl(pair):
+              i, sid = pair
+              name=f'img_{i:04d}.jpg'
+              url='https://aka.doubaocdn.com/s/'+sid
+              out=os.path.join('main01', name)
+              for attempt in range(6):
+                  try:
+                      req=urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0'})
+                      data=urllib.request.urlopen(req, timeout=60).read()
+                      if len(data)<10000: raise Exception('too small')
+                      open(out,'wb').write(data)
+                      return name, True, len(data)
+                  except Exception as e:
+                      err=str(e)[:80]
+                      time.sleep(1+attempt)
+              return name, False, err
+          ok=0; fails=[]
+          with ThreadPoolExecutor(max_workers=12) as ex:
+              for name, good, info in ex.map(dl, enumerate(ids, 1)):
+                  if good: ok+=1
+                  else: fails.append(name); print('FAIL', name, info, flush=True)
+          print('OK', ok, 'of', len(ids), 'FAILS', fails, flush=True)
+          open('fetch_report_main01.txt','w').write('ok=%d total=%d\nfails=%s\n' % (ok, len(ids), ','.join(fails)))
+          PY
+          test "$(grep -c '^ok=141 ' fetch_report_main01.txt)" = "1"
+      - name: Commit
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add main01 fetch_report_main01.txt
+          git commit -m "add main01 images" || echo "no changes"
+          git push

@@ -1,5 +1,8 @@
 name: fetch-images
-on: [push]
+on:
+  push:
+    paths:
+      - 'ids.txt'
 permissions:
   contents: write
 jobs:
